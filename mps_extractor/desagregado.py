@@ -16,6 +16,8 @@ import datetime as dt
 import hashlib
 import pathlib
 import re
+import shutil
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 
@@ -535,7 +537,11 @@ def run(genes=None, salida="salida"):
     ], columns=["campo", "valor"])
     dic = pd.DataFrame(list(DICCIONARIO.items()), columns=["columna", "descripcion"])
     out = salida / f"desagregado_MPS_{hoy}.xlsx"
-    with pd.ExcelWriter(out, engine="openpyxl") as w:
+    # Se arma en una carpeta temporal local y se copia al final: escribir directo en una carpeta
+    # sincronizada (OneDrive) puede dar TimeoutError [Errno 60] mientras openpyxl reescribe el zip.
+    tmpdir = tempfile.mkdtemp(prefix="desagregado_")
+    tmp = pathlib.Path(tmpdir) / out.name
+    with pd.ExcelWriter(tmp, engine="openpyxl") as w:
         leeme.to_excel(w, sheet_name="LEEME", index=False)
         R.to_excel(w, sheet_name="Desagregado_por_enzima", index=False)
         V[COLUMNAS_VARIANTE].to_excel(w, sheet_name="Variantes", index=False)
@@ -547,5 +553,7 @@ def run(genes=None, salida="salida"):
             w, sheet_name="Excluidas", index=False)
         dic.to_excel(w, sheet_name="Diccionario", index=False)
         pd.DataFrame(K.QUERY_LOG).to_excel(w, sheet_name="Registro_consultas", index=False)
-    _formatear(out)
+    _formatear(tmp)
+    shutil.copyfile(tmp, out)
+    shutil.rmtree(tmpdir, ignore_errors=True)
     return R, V, out
